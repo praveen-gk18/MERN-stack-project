@@ -1,0 +1,97 @@
+why do we use cors?
+
+CORS (Cross-Origin Resource Sharing) is a browser security mechanism that allows a backend server to explicitly declare which external domains (origins) are permitted to access its resources via client-side JavaScript.
+
+By default, web browsers enforce the Same-Origin Policy (SOP), which blocks a webpage on one origin from reading data returned by a different origin. CORS provides a controlled way to relax that restriction when two separate origins legitimately need to communicate.
+
+1. The Problem: Same-Origin Policy (SOP)
+An origin is defined by three parts: protocol + domain + port. If any of these three differ, the browser treats the requests as cross-origin:
+Why browsers block cross-origin reads by default: Without SOP, a malicious website (evil.com) you visit in one tab could silently send background fetch() requests to yourbank.com using your browser's saved session cookies and read your account balance.
+
+2. Why Developers Need to Enable CORS
+In modern full-stack architectures, the frontend and backend almost always run on separate origins—for example:
+
+A React / Vite frontend running on http://localhost:5173 calling an Express.js API on http://localhost:3000.
+
+A static frontend hosted on Vercel fetching data from a backend API hosted on Render, AWS, or Railway.
+
+A web app consuming a public third-party REST API.
+
+Without CORS headers from your backend, the browser blocks your own frontend from reading the API response and throws a CORS error in the console.
+
+
+where is the .env file?
+
+The .env file does not come automatically with a Node.js project—you create it yourself in the root folder of your project (the exact same folder where your package.json and server.js or index.js files are located).
+
+
+why do we use coderabbit?
+
+To automate the routine parts of pull request reviews, catch bugs and security flaws across files, and keep up with fast code output—especially AI-generated code—without burning out human reviewers.
+
+
+
+
+
+explanation of the code:
+
+This file (server/models/user.ts) defines the data structure, validation rules, and TypeScript types for every user stored in your MongoDB database.
+
+1. Line-by-Line Breakdown of user.ts:
+
+Lines 1–10 (export interface IUser extends Document): Defines a TypeScript interface so VS Code gives you autocomplete and compile-time type checking whenever you work with a user object in your backend.
+
+password?: string and phone?: string have a ? because they are optional on the TypeScript type (for instance, if a user signs up via Google OAuth without a password, or before saving).
+
+(Quick bug to fix on line 7): Your interface says role: "user" | "Admin" | "owner" (capital "Admin"), while your schema on line 18 uses lowercase "admin". Change line 7 to "user" | "admin" | "owner" so TypeScript and Mongoose match.
+
+Lines 12–20 (const userSchema = new Schema<IUser>(...)): Defines the MongoDB blueprint and validation rules enforced before any document is saved:
+
+	name: Required string; trim: true automatically removes accidental leading/trailing spaces.
+
+	email: Required, unique: true (prevents two accounts with the same email), trimmed, and converted to lowercase (lowercase: true).
+
+	password: Required string, at least 6 characters (minlength: 6).
+
+	phone: Optional string, trimmed, minimum 6 characters.
+
+	role: Restricted strictly to "user", "admin", or "owner" via enum, defaulting to "user" if not provided.
+
+	{ timestamps: true }: Tells Mongoose to automatically generate and update createdAt and updatedAt timestamps on every user document.
+
+
+Line 30 (export const User = model<IUser>("User", userSchema)): Compiles your schema into a usable Mongoose Model named User (which automatically creates/uses a users collection in MongoDB). You import User in your controllers to run queries like User.create(), User.findOne(), or User.findById().
+
+
+2. Why Are We Using This?
+
+MongoDB by itself is schemaless—without Mongoose, one document could save email as a number, another could omit name, and duplicates could slip in easily. Using a Mongoose Schema + TypeScript Interface gives you:
+
+Database-level validation: Bad or incomplete data is rejected automatically before hitting MongoDB.
+
+Type safety: TypeScript warns you immediately if you misspell a property (e.g., user.emial) or assign an invalid role.
+
+Built-in helpers: Automatic timestamps (createdAt/updatedAt) and automatic password removal on JSON serialization.
+
+
+
+3. Why Put user.ts Inside a models/ Folder?
+
+Look at your server/ directory structure in VS Code: config/, controllers/, middlewares/, models/, and routes/. This follows the MVC (Model–View–Controller) architectural pattern (separation of concerns):
+
+Folder			Responsibility									Example in QuickDine
+models/		Data layer — defines database schemas and collections.				user.ts, restaurant.ts, order.ts, booking.ts
+controllers/	Business logic — handles signup, login, creating bookings, querying models.	authController.ts, orderController.ts
+routes/		API endpoints — maps HTTP URLs (/api/auth/register) to controller functions.		authRoutes.ts
+middlewares/	Request guards — verifies JWT tokens, checks if role === "admin", handles errors.	authMiddleware.ts
+config/		Setup & connections — database connection (db.ts), Cloudinary, etc.			db.ts
+
+
+
+
+
+
+
+
+
+
