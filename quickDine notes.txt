@@ -89,6 +89,53 @@ config/		Setup & connections — database connection (db.ts), Cloudinary, etc.		
 
 
 
+in IBooking interface, i have used string(s in small) whereas in BookingSchema, i have used String(S in capital). why and what's the difference?
+
+
+The difference comes down to TypeScript's compile-time type system versus JavaScript's runtime constructor values used by Mongoose.   string (lowercase) is a TypeScript primitive type. It only exists while you are writing and compiling your code in VS Code—it disappears completely when TypeScript compiles into JavaScript.String (capital S) is a built-in JavaScript constructor function (window.String / global.String). It is an actual runtime value that Mongoose uses to validate and cast data when your server is running.
+
+
+why are they using two languages here?
+
+They are not actually two separate programming languages—TypeScript is a superset of JavaScript. Every single line of JavaScript is already valid TypeScript, and TypeScript simply adds a "type-checking layer" on top of JavaScript that gets stripped away before Node.js runs your code.
+
+The reason you see both string (TypeScript) and String (JavaScript) in the same file comes down to two different tools checking your code at two different times:
+
+
+
+1. TypeScript (string) protects you while coding:
+
+Who reads it: Your VS Code editor and the TypeScript compiler (tsx / tsc).
+
+When it runs: Before the server even starts (at compile time).
+
+Why we use it: Without TypeScript, JavaScript lets you accidentally write booking.guests = "five" or misspell booking.occasion as booking.occassion, and you wouldn't discover the bug until a real user crashes your app. TypeScript catches those mistakes instantly in VS Code.
+
+
+
+2. JavaScript + Mongoose (String) protects your database when the app is live
+Who reads it: Node.js and Mongoose.
+
+When it runs: While your server is running and handling live API requests (at runtime).
+
+Why we use it: Once TypeScript finishes checking your code, it erases all the TypeScript interfaces (IBooking, : string, : number) and turns the file into plain JavaScript. When a user sends a POST request from your React frontend or Thunder Client, TypeScript is no longer there—so Mongoose uses JavaScript's String, Number, and Date to validate the incoming JSON before saving it into MongoDB.
+
+
+
+A Simple Analogy
+Think of building a house:
+
+TypeScript (IBooking with string) is the architect's blueprint on paper. It catches design mistakes before you pour any concrete, and once the house is built, you don't live inside the paper blueprint.
+
+JavaScript + Mongoose (BookingSchema with String) is the security guard at the front door of the finished house, checking every person (API request) who tries to enter in real time.
+
+
+
+
+
+
+
+
 
 
 
