@@ -131,6 +131,10 @@ JavaScript + Mongoose (BookingSchema with String) is the security guard at the f
 
 
 
+I am using const restaurant so many times but it is not throwing an error. why?
+
+JavaScript and TypeScript do not throw a redeclaration error because const is block-scoped and function-scoped—each const restaurant lives inside its own separate function or { ... } block, rather than sharing the same scope.
+
 
 
 
