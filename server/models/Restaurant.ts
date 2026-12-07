@@ -41,7 +41,7 @@ const RestaurantSchema = new Schema<IRestaurant>(
         featured:{type:Boolean, default:false},
         exclusive:{type:Boolean, default:false},
         owner:{type:Schema.Types.ObjectId, ref:"user", required:true},
-        status:{type:String, enum:["pending, approved", "rejected"], default:"pending"},
+        status:{type:String, enum:["pending", "approved", "rejected"], default:"pending"},
         totalSeats:{type:Number, defaults:20},
     },{timestamps:true}
 )
