@@ -137,6 +137,55 @@ JavaScript and TypeScript do not throw a redeclaration error because const is bl
 
 
 
+what's the purpose of installing multer?
+
+Express has no built-in way to read uploaded files (like images, PDFs, or videos). Multer is the Node.js/Express middleware that fills that gap by parsing multipart/form-data—the specific HTTP format browsers and API clients use whenever a request includes binary files alongside normal text fields.
+
+Without Multer installed, Express's built-in parsers (express.json() and express.urlencoded()) simply ignore binary file uploads, leaving req.file and req.body empty when a restaurant owner submits an image.
+
+
+
+
+why are we using the first line as router.use(protect) in every routes file?
+
+Putting router.use(protect) at the top of a routes file acts as a router-level security gate—it tells Express to run your protect authentication middleware on every single route defined below it in that file automatically, instead of forcing you to type protect manually on each individual route.
+
+
+Express executes router.use() middleware strictly top-to-bottom.
+
+When You Don't Put router.use(protect) at the Top:
+
+	You only omit router.use(protect) at the top when a routes file has public endpoints that visitors can access without logging in:
+
+	authRoutes.ts: /register and /login must be public (users don't have a token yet), so you only add protect directly to /profile or /me.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
