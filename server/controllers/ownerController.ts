@@ -183,15 +183,18 @@ export const updateOwnerRestaurant = async(req:AuthRequest, res:Response):Promis
 // POST/api/owner/bookings
 export const getOwnerBookings = async(req:AuthRequest, res:Response):Promise<void> =>{
     try{
-        const restaurant = await Restaurant.findOne({owner:req.user?._id})
-        if(!restaurant){
-            res.status(404).json({message:"restaurant profile not found"})
-            return
+        const restaurants = await Restaurant.find({ owner: req.user?._id });
+        if (!restaurants.length) {
+            res.status(404).json({ message: "restaurant profile not found" });
+            return;
         }
 
-        const bookings = await Booking.find({restaurant:restaurant._id}).
-        populate("user",  "name email phone").sort({date:-1, time:-1})
-        res.json(bookings)
+        const restaurantIds = restaurants.map((r) => r._id);
+        const bookings = await Booking.find({ restaurant: { $in: restaurantIds } })
+        .populate("user", "name email phone")
+        .populate("restaurant", "name")
+        .sort({ date: -1, time: -1 });
+        res.json(bookings);
 
     }catch(error:any){
         console.error(error);
