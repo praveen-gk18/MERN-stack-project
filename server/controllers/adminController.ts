@@ -3,6 +3,7 @@ import { AuthRequest } from "../middlewares/auth.js";
 import { Restaurant } from "../models/Restaurant.js";
 import { User } from "../models/user.js";
 import { Booking } from "../models/booking.js";
+
 // get all restaurants for admin management
 // GET /api/admin/restaurants
 
@@ -50,9 +51,9 @@ export const approveRestaurants = async(req:AuthRequest, res:Response):Promise<v
 export const getAdminStats = async(req:AuthRequest, res:Response):Promise<void> =>{
     try{
         const totalUsers = await User.countDocuments({role:"user"})
-        const totalOWners = await User.countDocuments({role:"owner"})
-        const totalBookings = await User.countDocuments({})
-        const totalRestaurants = await User.countDocuments({})
+        const totalOwners = await User.countDocuments({role:"owner"})
+        const totalBookings = await Booking.countDocuments({})
+        const totalRestaurants = await Restaurant.countDocuments({})
 
         // get latest 10 bookings
         const latestBookings = await Booking.find({}).populate("user", "name email")
@@ -61,8 +62,8 @@ export const getAdminStats = async(req:AuthRequest, res:Response):Promise<void> 
         res.json({
             users:{
                 totalUsers,
-                totalOWners,
-                total : totalUsers + totalOWners,
+                totalOwners,
+                total : totalUsers + totalOwners,
             },
 
             restaurants:{

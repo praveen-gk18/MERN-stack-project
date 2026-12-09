@@ -1,24 +1,46 @@
 import { Response } from "express";
+import crypto from "node:crypto";
 import { AuthRequest } from "../middlewares/auth.js";
 import { Restaurant } from "../models/Restaurant.js";
-import {v2 as cloudinary} from "cloudinary"
 import { Booking } from "../models/booking.js";
-import Stream from "node:stream";
 
-// helper function to upload buffer from cloudinary
-const uploadToCloudinary = (fileBuffer: Buffer): Promise<{ secure_url: string }> => {
-  return new Promise((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      { folder: "quickdine" }, 
-      (error, result) => {
-        if (error) return reject(error);
-        if (!result) return reject(new Error("upload failed"));
-        resolve({ secure_url: result.secure_url });
-      }
-    );
 
-    stream.end(fileBuffer);
-  });
+// helper function to upload buffer to cloudinary
+const uploadToCloudinary = async (
+    fileBuffer: Buffer,
+    mimetype = "image/jpeg"
+): Promise<{ secure_url: string }> => {
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME!;
+    const apiKey = process.env.CLOUDINARY_API_KEY!;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET!;
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = "quickdine";
+    const signature = crypto
+        .createHash("sha1")
+        .update(`asset_folder=${folder}&timestamp=${timestamp}${apiSecret}`)
+        .digest("hex");
+
+    const base64Data = `data:${mimetype};base64,${fileBuffer.toString("base64")}`;
+
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            file: base64Data,
+            api_key: apiKey,
+            timestamp,
+            asset_folder: folder,
+            signature,
+        }),
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+        throw new Error(data?.error?.message || `Cloudinary upload failed (${response.status})`);
+    }
+
+    return { secure_url: data.secure_url };
 };
 
 // get owner's restaurant
@@ -47,7 +69,7 @@ export const createOwnerRestaurant = async(req:AuthRequest, res:Response):Promis
     try{
         const existing = await Restaurant.findOne({owner:req.user?._id})
         if(existing){
-            res.status(400).json({messsage:"You already have a restaurant registered"})
+            res.status(400).json({message:"You already have a restaurant registered"})
             return;
         }
 
@@ -70,7 +92,7 @@ export const createOwnerRestaurant = async(req:AuthRequest, res:Response):Promis
         // handle image
         let imageUrl = ""
         if(req.file){
-            const result = await uploadToCloudinary(req.file.buffer);
+            const result = await uploadToCloudinary(req.file.buffer, req.file.mimetype);
             imageUrl = result.secure_url
         }
 
@@ -168,7 +190,7 @@ export const getOwnerBookings = async(req:AuthRequest, res:Response):Promise<voi
         }
 
         const bookings = await Booking.find({restaurant:restaurant._id}).
-        populate("user name email phone").sort({date:-1, time:-1})
+        populate("user",  "name email phone").sort({date:-1, time:-1})
         res.json(bookings)
 
     }catch(error:any){

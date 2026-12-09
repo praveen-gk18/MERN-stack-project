@@ -72,16 +72,7 @@ export const loginUser = async(req:Request, res:Response):Promise<void> => {
             return;
         }
 
-        // check if user exists
-        const userExists = await User.findOne({email});
-        if(userExists){
-            res.status(400).json({message:"use already exists"})
-            return;
-        }
-
-        // hash salt
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt)
+        
             
         // check for user
         const user = await User.findOne({email})
@@ -122,6 +113,7 @@ export const getMe = async(req:AuthRequest, res:Response):Promise<void> => {
             res.status(401).json({message: "Not authorized"});
             return;
         }
+        res.status(200).json(req.user);
     }
     catch(error:any){
         res.status(400).json({message:error.message});
