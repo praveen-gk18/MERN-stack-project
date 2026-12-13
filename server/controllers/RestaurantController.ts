@@ -1,165 +1,241 @@
-import {Request, Response} from "express"
-import { arraySync } from "node:stream/iter";
-import { Restaurant } from "../models/Restaurant.js";
-import { Booking } from "../models/booking.js";
-import  jwt  from "jsonwebtoken";
-import { User } from "../models/user.js";
+import { Request, Response } from "express";
+import pool from "../config/db.js";
+import jwt from "jsonwebtoken";
 
-// get all restaurants with search and filters
-// GET/api/restaurants
-export const getRestaurants = async(req:Request, res:Response):Promise<void> => {
-    try{
-        const {search, priceRange, rating, location, sort} = req.query;
+// Shared SELECT column list mapping PostgreSQL columns to frontend camelCase shape
+const RESTAURANT_SELECT = `
+  id,
+  id AS "_id",
+  name,
+  slug,
+  description,
+  cuisine,
+  price_range AS "priceRange",
+  rating::float AS rating,
+  review_count AS "reviewCount",
+  location,
+  address,
+  image,
+  chef,
+  tags,
+  available_slots AS "availableSlots",
+  featured,
+  exclusive,
+  owner_id AS owner,
+  status,
+  total_seats AS "totalSeats",
+  created_at AS "createdAt",
+  updated_at AS "updatedAt"
+`;
 
-        // build query object
-        const queryObj:any = {status:"approved"};
-        if(search){
-            queryObj.$or = [
-                {name: {$regex:search, $options:"i"}},
-                {tags: {$regex:search, $options:"i"}},
-                {location: {$regex:search, $options:"i"}},
-            ]
-        }
+// Get all restaurants with search and filters
+// GET /api/restaurants
+export const getRestaurants = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const { search, priceRange, rating, location, sort } = req.query;
 
-        if(priceRange){
-            const prices = Array.isArray(priceRange) ? priceRange : [priceRange];
-            queryObj.priceRange = {$in:prices};
-        }
+    const conditions: string[] = [`status = 'approved'`];
+    const params: any[] = [];
 
-        if(rating){
-            queryObj.rating = {$gte : parseFloat(rating as string)}
-        }
-
-        if(location){
-            queryObj.location = {$regex:location as string, $options:"i"}
-        }
-
-        //sorting
-        let sortOption:any = {createdAt:-1}
-        if(sort==="rating"){
-            sortOption = {rating:-1}
-        }else if(sort==="price_low"){
-            sortOption = {priceRange:1}
-        }else if(sort==="price_high"){
-            sortOption = {priceRange:-1}
-        }
-
-        const restaurant = await Restaurant.find(queryObj).sort(sortOption)
-        res.json(restaurant)
+    if (search) {
+      params.push(`%${String(search)}%`);
+      const idx = params.length;
+      conditions.push(
+        `(name ILIKE $${idx} OR array_to_string(tags, ' ') ILIKE $${idx} OR location ILIKE $${idx})`
+      );
     }
 
-    catch(error:any){
-        console.error(error);
-        res.status(400).json({mesaage:error.message});
-    }
-}
-
-// get featured and exclusive restaurants
-// GET/api/restaurants/featured
-export const getFeaturedRestaurants = async(req:Request, res:Response):Promise<void> => {
-    try{
-        const featured = await Restaurant.find({
-            status:"approved",
-            $or:[{featured:true}, {exclusive:true}],
-        }).limit(6)
-        res.json(featured);
-
+    if (priceRange) {
+      const prices = Array.isArray(priceRange)
+        ? priceRange.map(String)
+        : [String(priceRange)];
+      params.push(prices);
+      conditions.push(`price_range = ANY($${params.length}::text[])`);
     }
 
-    catch(error:any){
-        console.error("get featured restaurants error: ", error);
-        res.status(500).json({mesaage:"server error"});
+    if (rating) {
+      params.push(parseFloat(rating as string));
+      conditions.push(`rating >= $${params.length}`);
     }
-}
 
-// get single restaurant by slug
-// GET/api/restaurants/:slug
-export const getRestaurantsBySlug = async(req:Request, res:Response):Promise<void> => {
-    try{
-        const restaurant = await Restaurant.findOne({slug:req.params.slug})
-        if(!restaurant){
-            res.status(404).json({message:"Restaurant not found"})
-            return;
+    if (location) {
+      params.push(`%${String(location)}%`);
+      conditions.push(`location ILIKE $${params.length}`);
+    }
+
+    let orderBy = "created_at DESC";
+    if (sort === "rating") {
+      orderBy = "rating DESC";
+    } else if (sort === "price_low") {
+      orderBy = "LENGTH(price_range) ASC";
+    } else if (sort === "price_high") {
+      orderBy = "LENGTH(price_range) DESC";
+    }
+
+    const query = `
+      SELECT ${RESTAURANT_SELECT}
+      FROM restaurants
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY ${orderBy}
+    `;
+
+    const { rows } = await pool.query(query, params);
+    res.json(rows);
+  } catch (error: any) {
+    console.error(error);
+    res.status(400).json({ message: error.message });
+  }
+};
+
+// Get featured and exclusive restaurants
+// GET /api/restaurants/featured
+export const getFeaturedRestaurants = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${RESTAURANT_SELECT}
+       FROM restaurants
+       WHERE status = 'approved' AND (featured = true OR exclusive = true)
+       ORDER BY created_at DESC
+       LIMIT 6`
+    );
+    res.json(rows);
+  } catch (error: any) {
+    console.error("get featured restaurants error: ", error);
+    res.status(500).json({ message: "server error" });
+  }
+};
+
+// Get single restaurant by slug
+// GET /api/restaurants/:slug
+export const getRestaurantsBySlug = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${RESTAURANT_SELECT}
+       FROM restaurants
+       WHERE slug = $1
+       LIMIT 1`,
+      [req.params.slug]
+    );
+
+    const restaurant = rows[0];
+    if (!restaurant) {
+      res.status(404).json({ message: "Restaurant not found" });
+      return;
+    }
+
+    // If not approved, verify authorization (owner or admin)
+    if (restaurant.status !== "approved") {
+      let isAuthorized = false;
+      if (
+        req.headers.authorization &&
+        req.headers.authorization.startsWith("Bearer")
+      ) {
+        try {
+          const token = req.headers.authorization.split(" ")[1];
+          const decoded = jwt.verify(
+            token,
+            process.env.JWT_SECRET as string
+          ) as { id: string };
+
+          const userRes = await pool.query(
+            "SELECT id, role FROM users WHERE id = $1 LIMIT 1",
+            [decoded.id]
+          );
+          const user = userRes.rows[0];
+
+          if (
+            user &&
+            (user.role === "admin" ||
+              (user.role === "owner" &&
+                String(restaurant.owner) === String(user.id)))
+          ) {
+            isAuthorized = true;
+          }
+        } catch (err) {
+          // Ignore token verify error
         }
+      }
 
-        // if not approved, verify authorization(owner or admin)
-        if(restaurant.status !== "approved"){
-            let isAuthorized = false;
-            if(req.headers.authorization && req.headers.authorization.startsWith("Bearer")){
-                try{
-                    const token = req.headers.authorization.split(" ")[1];
-                    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as {id:string};
-                    const user = await User.findById(decoded.id);
-                    if(user && (user.role === "admin" || (user.role === "owner" && restaurant.
-                        owner.toString() === user._id.toString()))){
-                            isAuthorized = true;
-                    }
-                }
-
-                catch(err){
-                    // ignore token verify error
-                }
-            }
-
-            if(!isAuthorized){
-                res.status(404).json({message:"Restaurant not found or pending approval"});
-                return;
-            }
-        }
-
-        res.json(restaurant);
-
+      if (!isAuthorized) {
+        res
+          .status(404)
+          .json({ message: "Restaurant not found or pending approval" });
+        return;
+      }
     }
 
-    catch(error:any){
-        console.error(error);
-        res.status(400).json({mesaage:error.message});
-    }
-}
+    res.json(restaurant);
+  } catch (error: any) {
+    console.error(error);
+    res.status(400).json({ message: error.message });
+  }
+};
 
-// get dynamic seat availability for slots
-// GET/api/restaurants/:id/availability
-export const getRestaurantsAvailability = async(req:Request, res:Response):Promise<void> => {
-    try{
-        const {date} = req.query;
-        if(!date){
-            res.status(400).json({message:"please provide a date"});
-            return;
-        }
-
-        const restaurant = await Restaurant.findById(req.params.id);
-        if(!restaurant){
-            res.status(404).json({message:"Restaurant not found"});
-            return;
-        }
-
-        const bookingDate = new Date(date as string);
-        // get all active bookings on this date for the restaurant
-        const bookings = await Booking.find({
-            restaurant:restaurant._id,
-            date:bookingDate,
-            status:"confirmed",
-        
-        })
-
-        // map slots to available capacities
-        const availability = restaurant.availableSlots.map((slot)=>{
-            const bookedSeats = bookings.filter((b)=>b.time === slot).reduce((sum, b)=>sum+b.guests, 0);
-            const totalSeats = restaurant.totalSeats || 20;
-            const availableSeats = Math.max(0, totalSeats-bookedSeats);
-            return{
-                time:slot, 
-                availableSeats,
-                isAvailable:availableSeats>0,
-            }
-        })
-
-        res.json(availability);
+// Get dynamic seat availability for slots
+// GET /api/restaurants/:id/availability
+export const getRestaurantsAvailability = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const { date } = req.query;
+    if (!date) {
+      res.status(400).json({ message: "please provide a date" });
+      return;
     }
 
-    catch(error:any){
-        console.error(error);
-        res.status(400).json({mesaage:error.message});
-    }
-}
+    const restRes = await pool.query(
+      `SELECT id, available_slots AS "availableSlots", total_seats AS "totalSeats"
+       FROM restaurants
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.id]
+    );
+    const restaurant = restRes.rows[0];
 
+    if (!restaurant) {
+      res.status(404).json({ message: "Restaurant not found" });
+      return;
+    }
+
+    // Normalize date string (YYYY-MM-DD) for PostgreSQL DATE comparison
+    const bookingDate = new Date(date as string).toISOString().split("T")[0];
+
+    const bookingsRes = await pool.query(
+      `SELECT time, guests
+       FROM bookings
+       WHERE restaurant_id = $1 AND date = $2::date AND status = 'confirmed'`,
+      [restaurant.id, bookingDate]
+    );
+    const bookings = bookingsRes.rows;
+
+    const availability = (restaurant.availableSlots || []).map(
+      (slot: string) => {
+        const bookedSeats = bookings
+          .filter((b) => b.time === slot)
+          .reduce((sum, b) => sum + Number(b.guests), 0);
+        const totalSeats = restaurant.totalSeats || 20;
+        const availableSeats = Math.max(0, totalSeats - bookedSeats);
+        return {
+          time: slot,
+          availableSeats,
+          isAvailable: availableSeats > 0,
+        };
+      }
+    );
+
+    res.json(availability);
+  } catch (error: any) {
+    console.error(error);
+    res.status(400).json({ message: error.message });
+  }
+};
